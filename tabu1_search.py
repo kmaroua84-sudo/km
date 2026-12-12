@@ -376,39 +376,40 @@ def run_instance(filename, max_iter, max_no_improve):
 # 8. PROGRAMME PRINCIPAL
 # ==========================================
 
-print("====================================")
-print("       KNAPSACK - TABU SEARCH")
-print("          GENERAL VERSION")
-print("====================================")
+if __name__ == "__main__":
+    print("====================================")
+    print("       KNAPSACK - TABU SEARCH")
+    print("          GENERAL VERSION")
+    print("====================================")
 
-max_iter = int(input("Maximum iterations: "))
+    max_iter = int(input("Maximum iterations: "))
 
-max_no_improve = int(
+    max_no_improve = int(
     input("Maximum iterations without improvement: ")
 )
 
-while True:
+    while True:
 
-    print("\n------------------------------------")
+        print("\n------------------------------------")
 
-    filename = input(
+        filename = input(
         "Enter instance file name (or exit): "
     ).strip()
 
-    if filename.lower() == "exit":
-        print("\nProgram terminated.")
-        break
+        if filename.lower() == "exit":
+            print("\nProgram terminated.")
+            break
 
-    if not filename:
-        continue
+        if not filename:
+            continue
 
-    try:
-        run_instance(
-            filename,
-            max_iter,
-            max_no_improve
-        )
+        try:
+            run_instance(
+                filename,
+                max_iter,
+                max_no_improve
+            )
 
-    except Exception as error:
-        print("\nError:", error)
-        print("Please check the instance file.")
+        except Exception as error:
+            print("\nError:", error)
+            print("Please check the instance file.")
