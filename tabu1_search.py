@@ -1,344 +1,414 @@
 import random
+import time
+import matplotlib.pyplot as plt
+
 
 # ==========================================
-# 1. Generate Initial Solution
+# 1. LECTURE DE L'INSTANCE
 # ==========================================
 
-def generate_initial_solution(weights, capacity):
+def load_instance(filename):
 
-    n = len(weights)
+    profits = []
+    weights = []
+
+    with open(filename, "r") as file:
+        lines = file.readlines()
+
+    header = lines[0].split("#")[0].split()
+
+    n = int(float(header[0]))
+    capacity = float(header[1])
+
+    for line in lines[1:]:
+
+        line = line.split("#")[0].strip()
+
+        if not line:
+            continue
+
+        try:
+            values = list(map(float, line.split()))
+        except ValueError:
+            continue
+
+        if len(values) >= 3:
+            profit = values[-2]
+            weight = values[-1]
+
+        elif len(values) == 2:
+            profit = values[0]
+            weight = values[1]
+
+        else:
+            continue
+
+        if weight <= 0:
+            raise ValueError("Weight must be positive.")
+
+        profits.append(profit)
+        weights.append(weight)
+
+        if len(profits) == n:
+            break
+
+    if len(profits) != n:
+        raise ValueError(
+            f"Expected {n} objects, found {len(profits)}."
+        )
+
+    return profits, weights, capacity
+
+
+# ==========================================
+# 2. CALCUL DES VALEURS
+# ==========================================
+
+def calculate_solution(solution, profits, weights):
+
+    profit = sum(
+        solution[i] * profits[i]
+        for i in range(len(solution))
+    )
+
+    weight = sum(
+        solution[i] * weights[i]
+        for i in range(len(solution))
+    )
+
+    return profit, weight
+
+
+# ==========================================
+# 3. SOLUTION INITIALE
+# ==========================================
+
+def initial_solution(profits, weights, capacity):
+
+    n = len(profits)
     solution = [0] * n
 
     indices = list(range(n))
     random.shuffle(indices)
 
-    total_weight = 0
+    current_weight = 0
 
     for i in indices:
-        if total_weight + weights[i] <= capacity:
+
+        if current_weight + weights[i] <= capacity:
             solution[i] = 1
-            total_weight += weights[i]
+            current_weight += weights[i]
 
     return solution
 
 
 # ==========================================
-# 2. Calculate Total Profit
-# ==========================================
-
-def calculate_profit(solution, profits):
-
-    return sum(
-        profits[i] * solution[i]
-        for i in range(len(solution))
-    )
-
-
-# ==========================================
-# 3. Calculate Total Weight
-# ==========================================
-
-def calculate_weight(solution, weights):
-
-    return sum(
-        weights[i] * solution[i]
-        for i in range(len(solution))
-    )
-
-
-# ==========================================
-# 4. Generate Neighborhood
-#    Add, Remove and Swap
+# 4. GENERATION DES VOISINS
 # ==========================================
 
 def generate_neighbors(solution, profits, weights, capacity):
 
-    neighbors = []
     n = len(solution)
+    neighbors = []
 
-    # ADD MOVE
+    _, current_weight = calculate_solution(
+        solution, profits, weights
+    )
+
+    # ADD
     for i in range(n):
 
         if solution[i] == 0:
 
-            neighbor = solution.copy()
-            neighbor[i] = 1
+            if current_weight + weights[i] <= capacity:
 
-            if calculate_weight(neighbor, weights) <= capacity:
-
-                move = ("Add", i)
+                new_solution = solution.copy()
+                new_solution[i] = 1
 
                 neighbors.append(
-                    (neighbor, calculate_profit(neighbor, profits), move)
+                    (new_solution, ("ADD", i))
                 )
 
-    # REMOVE MOVE
+    # REMOVE
     for i in range(n):
 
         if solution[i] == 1:
 
-            neighbor = solution.copy()
-            neighbor[i] = 0
-
-            move = ("Remove", i)
+            new_solution = solution.copy()
+            new_solution[i] = 0
 
             neighbors.append(
-                (neighbor, calculate_profit(neighbor, profits), move)
+                (new_solution, ("REMOVE", i))
             )
 
-    # SWAP MOVE
-    for i in range(n):
+    # SWAP
+    selected = [
+        i for i in range(n) if solution[i] == 1
+    ]
 
-        if solution[i] == 1:
+    not_selected = [
+        i for i in range(n) if solution[i] == 0
+    ]
 
-            for j in range(n):
+    for i in selected:
 
-                if solution[j] == 0:
+        for j in not_selected:
 
-                    neighbor = solution.copy()
-                    neighbor[i] = 0
-                    neighbor[j] = 1
+            new_weight = (
+                current_weight - weights[i] + weights[j]
+            )
 
-                    if calculate_weight(neighbor, weights) <= capacity:
+            if new_weight <= capacity:
 
-                        move = ("Swap", i, j)
+                new_solution = solution.copy()
+                new_solution[i] = 0
+                new_solution[j] = 1
 
-                        neighbors.append(
-                            (neighbor, calculate_profit(neighbor, profits), move)
-                        )
+                neighbors.append(
+                    (new_solution, ("SWAP", i, j))
+                )
 
     return neighbors
 
 
 # ==========================================
-# 5. Get Reverse Move
+# 5. MOUVEMENT INVERSE
 # ==========================================
 
-def get_reverse_move(move):
+def reverse_move(move):
 
-    if move[0] == "Add":
-        return ("Remove", move[1])
+    if move[0] == "ADD":
+        return ("REMOVE", move[1])
 
-    elif move[0] == "Remove":
-        return ("Add", move[1])
+    if move[0] == "REMOVE":
+        return ("ADD", move[1])
 
-    elif move[0] == "Swap":
-        return ("Swap", move[2], move[1])
+    if move[0] == "SWAP":
+        return ("SWAP", move[2], move[1])
 
 
 # ==========================================
-# 6. Tabu Search Algorithm
+# 6. TABU SEARCH
 # ==========================================
 
 def tabu_search(
-    profits,
-    weights,
-    capacity,
-    tabu_tenure,
-    max_iter,
-    max_no_improve
+    profits, weights, capacity,
+    max_iter, max_no_improve
 ):
 
-    current_solution = generate_initial_solution(weights, capacity)
+    current_solution = initial_solution(
+        profits, weights, capacity
+    )
+
+    current_profit, _ = calculate_solution(
+        current_solution, profits, weights
+    )
+
     best_solution = current_solution.copy()
+    best_profit = current_profit
 
-    tabu_list = {}
+    # Liste Tabu permanente
+    tabu_list = set()
 
-    iteration = 0
-    no_improvement = 0
+    best_history = []
 
-    print("\n========== INITIAL SOLUTION ==========")
-    print("Initial solution:", current_solution)
-    print("Initial profit:", calculate_profit(current_solution, profits))
-    print("Initial weight:", calculate_weight(current_solution, weights))
+    no_improve = 0
+    iterations = 0
 
-    # MAIN LOOP
-    while iteration < max_iter and no_improvement < max_no_improve:
+    for iteration in range(max_iter):
 
-        iteration += 1
-
-        print("\n========== ITERATION", iteration, "==========")
-
-        # Remove expired tabu moves
-        tabu_list = {
-            move: expiry
-            for move, expiry in tabu_list.items()
-            if expiry >= iteration
-        }
-
-        # Generate neighbors
         neighbors = generate_neighbors(
-            current_solution,
-            profits,
-            weights,
-            capacity
+            current_solution, profits, weights, capacity
         )
 
-        print("Number of neighbors:", len(neighbors))
+        best_neighbor = None
+        best_neighbor_profit = float("-inf")
+        selected_move = None
 
-        if not neighbors:
-            print("No neighbors available. Search stopped.")
-            break
+        for neighbor, move in neighbors:
 
-        # Sort neighbors by decreasing profit
-        neighbors.sort(key=lambda x: x[1], reverse=True)
-
-        print("\nSorted Neighbors:")
-
-        for neighbor, profit, move in neighbors:
-
-            print(
-                "Solution:", neighbor,
-                "| Profit:", profit,
-                "| Weight:", calculate_weight(neighbor, weights),
-                "| Move:", move
+            neighbor_profit, _ = calculate_solution(
+                neighbor, profits, weights
             )
 
-        # Select best admissible neighbor
-        selected_neighbor = None
+            reverse = reverse_move(move)
 
-        best_profit = calculate_profit(best_solution, profits)
+            is_tabu = reverse in tabu_list
 
-        print("\n----- Tabu Test and Aspiration -----")
+            # Critère d'aspiration
+            if is_tabu and neighbor_profit <= best_profit:
+                continue
 
-        for neighbor, profit, move in neighbors:
+            if neighbor_profit > best_neighbor_profit:
 
-            print("\nTesting move:", move)
+                best_neighbor = neighbor
+                best_neighbor_profit = neighbor_profit
+                selected_move = move
 
-            is_tabu = move in tabu_list
-
-            # Aspiration Criterion
-            if is_tabu and profit > best_profit:
-
-                print("Aspiration criterion satisfied: Accepted.")
-
-                selected_neighbor = (neighbor, profit, move)
-                break
-
-            elif not is_tabu:
-
-                print("Move is not Tabu: Accepted.")
-
-                selected_neighbor = (neighbor, profit, move)
-                break
-
-            else:
-
-                print("Move is Tabu and Aspiration is not satisfied.")
-
-        # Stop if no admissible neighbor exists
-        if selected_neighbor is None:
-
-            print("\nNo admissible neighbor. Search stopped.")
+        if best_neighbor is None:
             break
 
-        # Update current solution
-        current_solution = selected_neighbor[0].copy()
-        accepted_move = selected_neighbor[2]
+        current_solution = best_neighbor
 
-        print("\nNew current solution:", current_solution)
+        # Ajouter le mouvement inverse à la liste Tabu
+        tabu_list.add(reverse_move(selected_move))
 
-        current_profit = calculate_profit(current_solution, profits)
+        if best_neighbor_profit > best_profit:
 
-        print("Current profit:", current_profit)
-
-        # Update best solution
-        if current_profit > best_profit:
-
+            best_profit = best_neighbor_profit
             best_solution = current_solution.copy()
-            no_improvement = 0
-
-            print("Best solution updated:", best_solution)
+            no_improve = 0
 
         else:
+            no_improve += 1
 
-            no_improvement += 1
+        best_history.append(best_profit)
+        iterations = iteration + 1
 
-            print("No improvement.")
-            print("Consecutive iterations without improvement:",
-                  no_improvement)
+        if no_improve >= max_no_improve:
+            break
 
-        # Update Tabu List
-        reverse_move = get_reverse_move(accepted_move)
+    return (
+        best_solution,
+        best_profit,
+        iterations,
+        tabu_list,
+        best_history
+    )
 
-        tabu_list[reverse_move] = iteration + tabu_tenure
 
-        print("\nAccepted move:", accepted_move)
-        print("Forbidden reverse move:", reverse_move)
+# ==========================================
+# 7. TRAITEMENT D'UNE INSTANCE
+# ==========================================
 
-        print("Tabu List:")
+def run_instance(filename, max_iter, max_no_improve):
 
-        for move, expiry in tabu_list.items():
+    profits, weights, capacity = load_instance(filename)
 
-            print(move, "| Forbidden until iteration:", expiry)
+    print("\nInstance loaded successfully.")
+    print("Number of objects:", len(profits))
+    print("Capacity:", capacity)
 
-    # ==========================================
-    # 7. Final Results
-    # ==========================================
+    start_time = time.perf_counter()
 
-    print("\n========== FINAL RESULT ==========")
+    (
+        best_solution,
+        best_profit,
+        iterations,
+        tabu_list,
+        best_history
+    ) = tabu_search(
+        profits, weights, capacity,
+        max_iter, max_no_improve
+    )
 
+    execution_time = time.perf_counter() - start_time
+
+    total_profit, total_weight = calculate_solution(
+        best_solution, profits, weights
+    )
+
+    selected_objects = [
+        i + 1
+        for i in range(len(best_solution))
+        if best_solution[i] == 1
+    ]
+
+    print("\n========== FINAL RESULTS ==========")
     print("Best solution:", best_solution)
+    print("Selected objects:", selected_objects)
+    print("Total profit:", total_profit)
+    print("Total weight:", total_weight)
+    print("Capacity:", capacity)
 
-    print("Total profit:",
-          calculate_profit(best_solution, profits))
+    print(
+        "Capacity utilization:",
+        round(total_weight / capacity * 100, 2), "%"
+    )
 
-    print("Total weight:",
-          calculate_weight(best_solution, weights))
+    print("Number of iterations:", iterations)
+    print("Tabu List size:", len(tabu_list))
+    print("Execution time:", round(execution_time, 6), "seconds")
+    print("===================================")
 
-    print("Number of iterations:", iteration)
+    # Valeur optimale facultative pour la comparaison
+    optimal_input = input(
+        "\nEnter Branch and Bound optimal profit "
+        "(or press Enter to skip): "
+    )
 
-    print("Final Tabu List:", tabu_list)
+    plt.figure(figsize=(10, 6))
 
-    return best_solution
+    iteration_points = list(
+        range(1, len(best_history) + 1)
+    )
+
+    plt.plot(
+        iteration_points,
+        best_history,
+        marker='o',
+        markersize=4,
+        linewidth=1.5,
+        label='Tabu Search'
+    )
+
+    if optimal_input.strip():
+
+        optimal_profit = float(optimal_input)
+
+        plt.axhline(
+            y=optimal_profit,
+            linestyle='--',
+            linewidth=1.5,
+            label='Optimum Branch and Bound'
+        )
+
+    plt.title("Evaluation du meilleur profit")
+    plt.xlabel("Iterations")
+    plt.ylabel("Profit")
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+    plt.tight_layout()
+    plt.show()
 
 
 # ==========================================
-# 8. Input Data
+# 8. PROGRAMME PRINCIPAL
 # ==========================================
 
-print("===== 0-1 KNAPSACK PROBLEM =====")
+print("====================================")
+print("       KNAPSACK - TABU SEARCH")
+print("          GENERAL VERSION")
+print("====================================")
 
-n = int(input("Enter the number of items: "))
+max_iter = int(input("Maximum iterations: "))
 
-profits = []
-weights = []
-
-for i in range(n):
-
-    print("\nItem", i + 1)
-
-    p = float(input("Enter profit: "))
-    w = float(input("Enter weight: "))
-
-    if p < 0 or w <= 0:
-        raise ValueError("Profits must be non-negative and weights positive.")
-
-    profits.append(p)
-    weights.append(w)
-
-capacity = float(input("\nEnter knapsack capacity: "))
-
-if capacity < 0:
-    raise ValueError("Capacity must be non-negative.")
-
-tabu_tenure = int(input("Enter Tabu Tenure: "))
-max_iter = int(input("Enter maximum iterations: "))
-max_no_improve = int(input("Enter maximum iterations without improvement: "))
-
-if tabu_tenure < 1 or max_iter < 1 or max_no_improve < 1:
-    raise ValueError("All parameters must be positive.")
-
-
-# ==========================================
-# 9. Run Algorithm
-# ==========================================
-
-best_solution = tabu_search(
-    profits,
-    weights,
-    capacity,
-    tabu_tenure,
-    max_iter,
-    max_no_improve
+max_no_improve = int(
+    input("Maximum iterations without improvement: ")
 )
+
+while True:
+
+    print("\n------------------------------------")
+
+    filename = input(
+        "Enter instance file name (or exit): "
+    ).strip()
+
+    if filename.lower() == "exit":
+        print("\nProgram terminated.")
+        break
+
+    if not filename:
+        continue
+
+    try:
+        run_instance(
+            filename,
+            max_iter,
+            max_no_improve
+        )
+
+    except Exception as error:
+        print("\nError:", error)
+        print("Please check the instance file.")
